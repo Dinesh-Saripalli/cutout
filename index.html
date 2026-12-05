@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cutout – Remove Image Background</title>
+<style>
+  :root {
+    --ink: #1f2430;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --bg: #f7f8fa;
+    --accent: #2563eb;
+    --accent-dark: #1d4ed8;
+    --danger: #dc2626;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 28px; background: #fff; border-bottom: 1px solid var(--line);
+  }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; letter-spacing: -0.02em; }
+  .logo svg { width: 28px; height: 28px; }
+  .hint { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: #f3f4f6; color: var(--muted); }
+  .pill i { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; }
+  .pill.ready i { background: #22c55e; }
+  .pill.err i { background: var(--danger); }
+  kbd {
+    font: 600 11px/1 ui-monospace, monospace; padding: 3px 6px; border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 5px; background: #fff; color: var(--ink);
+  }
+  button {
+    font: inherit; cursor: pointer; border: 1px solid var(--line); background: #fff; color: var(--ink);
+    border-radius: 999px; padding: 9px 16px; font-weight: 600; font-size: 14px;
+    display: inline-flex; align-items: center; gap: 7px; transition: background .15s, border-color .15s;
+  }
+  button:hover { background: #f3f4f6; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent-dark); }
+  button.active { background: #e8efff; border-color: var(--accent); color: var(--accent-dark); }
+  button svg { width: 17px; height: 17px; flex: none; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+
+  /* ---------- Landing ---------- */
+  #landing { flex: 1; display: flex; align-items: center; justify-content: center; padding: 40px 24px; gap: 64px; flex-wrap: wrap; }
+  .pitch h1 { font-size: 46px; line-height: 1.08; margin: 0 0 14px; letter-spacing: -0.03em; max-width: 460px; }
+  .pitch p { color: var(--muted); font-size: 17px; margin: 0; max-width: 420px; line-height: 1.5; }
+  .pitch .tag { display: inline-block; background: #fff4d6; color: #8a5a00; font-weight: 700; font-size: 13px; padding: 4px 10px; border-radius: 999px; margin-top: 18px; }
+  .dropcard {
+    width: 420px; max-width: 100%; background: #fff; border-radius: 28px; padding: 52px 36px;
+    box-shadow: 0 20px 50px -20px rgba(15, 23, 42, .25); text-align: center; border: 2px dashed transparent;
+    transition: border-color .15s, background .15s;
+  }
+  .dropcard.over { border-color: var(--accent); background: #f5f8ff; }
+  .dropcard .big { font-size: 20px; padding: 16px 40px; }
+  .dropcard p { color: var(--muted); margin: 18px 0 6px; font-weight: 600; }
+  .dropcard small { color: var(--muted); }
+  .dropcard .row { margin-top: 18px; display: flex; gap: 8px; justify-content: center; }
+
+  /* ---------- Editor ---------- */
+  #editor { flex: 1; display: none; min-height: 0; }
+  #editor.show { display: flex; }
+  .stagewrap { flex: 1; display: flex; flex-direction: column; min-width: 0; padding: 18px; gap: 12px; }
+  .topbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .topbar .spacer { flex: 1; }
+  .seg { display: inline-flex; background: #eceef2; border-radius: 999px; padding: 3px; }
+  .seg button { border: 0; background: transparent; padding: 7px 16px; }
+  .seg button.on { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  #stage {
+    flex: 1; position: relative; border-radius: var(--radius); overflow: hidden; background: #fff;
+    border: 1px solid var(--line); min-height: 200px;
+  }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #brushRing {
+    position: absolute; pointer-events: none; border-radius: 50%; display: none;
+    border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.6), inset 0 0 0 1px rgba(0,0,0,.6);
+    transform: translate(-50%, -50%);
+  }
+  #overlay {
+    position: absolute; inset: 0; display: none; align-items: center; justify-content: center; flex-direction: column;
+    background: rgba(255,255,255,.82); backdrop-filter: blur(2px); gap: 14px; font-weight: 600;
+  }
+  #overlay.show { display: flex; }
+  .bar { width: 260px; height: 8px; background: #e5e7eb; border-radius: 999px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .spinner { width: 36px; height: 36px; border: 4px solid #dbe4ff; border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .zoomctl { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px; align-items: center; background: rgba(255,255,255,.92); border-radius: 999px; padding: 4px; border: 1px solid var(--line); }
+  .zoomctl button { padding: 5px 10px; border: 0; }
+  .zoomctl span { font-size: 12px; font-weight: 600; min-width: 44px; text-align: center; }
+
+  aside {
+    width: 300px; flex: none; background: #fff; border-left: 1px solid var(--line); padding: 20px;
+    display: flex; flex-direction: column; gap: 22px; overflow-y: auto;
+  }
+  aside h3 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .stack { display: flex; flex-direction: column; gap: 8px; }
+  .stack button { justify-content: center; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid2 button { justify-content: center; }
+  label.slider { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
+  label.slider span { display: flex; justify-content: space-between; }
+  label.slider em { font-style: normal; color: var(--muted); font-weight: 500; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 500; }
+  .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
+  .sw {
+    aspect-ratio: 1; border-radius: 9px; border: 1px solid var(--line); cursor: pointer; padding: 0; position: relative;
+  }
+  .sw.on { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+  .sw.trans { background: repeating-conic-gradient(#d4d4d8 0 25%, #fff 0 50%) 0 0 / 10px 10px; }
+  .sw input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .sw.custom { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); background: #111827; color: #fff;
+    padding: 11px 18px; border-radius: 999px; font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none;
+    transition: opacity .2s, transform .2s; z-index: 50; max-width: 90vw;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast.err { background: var(--danger); }
+
+  #pasteBig { position: fixed; inset: 0; background: rgba(37,99,235,.12); border: 4px dashed var(--accent); display: none; align-items: center; justify-content: center; font-size: 28px; font-weight: 800; color: var(--accent-dark); z-index: 40; pointer-events: none; }
+  #pasteBig.show { display: flex; }
+
+  @media (max-width: 860px) {
+    #editor.show { flex-direction: column; }
+    aside { width: auto; border-left: 0; border-top: 1px solid var(--line); }
+    #stage { min-height: 55vh; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">
+    <svg viewBox="0 0 32 32" fill="none"><rect x="2" y="2" width="28" height="28" rx="8" fill="#2563eb"/><path d="M9 21l5-6 4 4 3-3 3 5H9z" fill="#fff"/><circle cx="20.5" cy="11.5" r="2.5" fill="#fff"/><path d="M2 10 L10 2" stroke="#fff" stroke-width="2" stroke-dasharray="2 2"/></svg>
+    Cutout
+  </div>
+  <div class="hint">
+    <span><kbd>Ctrl</kbd> <kbd>V</kbd> paste &nbsp;·&nbsp; <kbd>Ctrl</kbd> <kbd>C</kbd> copy result &nbsp;·&nbsp; <kbd>Ctrl</kbd> <kbd>Z</kbd> undo</span>
+    <span class="pill" id="aiPill"><i></i><span id="aiText">Loading AI…</span></span>
+  </div>
+</header>
+
+<main>
+  <!-- Landing -->
+  <section id="landing">
+    <div class="pitch">
+      <h1>Remove the background in one step</h1>
+      <p>Paste, drop or upload a photo. The background is removed automatically, right in your browser. Touch up with Erase and Restore, then copy the result straight to your clipboard.</p>
+      <span class="tag">100% local · nothing is uploaded</span>
+    </div>
+    <div class="dropcard" id="dropcard">
+      <button class="primary big" id="uploadBtn">Upload Image</button>
+      <p>or drop a file, paste an image or URL</p>
+      <small>Press <kbd>Ctrl</kbd> <kbd>V</kbd> anywhere on the page</small>
+      <div class="row"><button id="pasteBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/></svg>
+        Paste from clipboard</button></div>
+    </div>
+  </section>
+
+  <!-- Editor -->
+  <section id="editor">
+    <div class="stagewrap">
+      <div class="topbar">
+        <div class="seg" id="viewSeg">
+          <button data-v="original">Original</button>
+          <button data-v="result" class="on">Removed Background</button>
+        </div>
+        <div class="spacer"></div>
+        <button id="undoBtn" title="Undo (Ctrl+Z)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+        <button id="redoBtn" title="Redo (Ctrl+Y)" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+        <button id="newBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>New image</button>
+      </div>
+      <div id="stage">
+        <canvas id="view"></canvas>
+        <div id="brushRing"></div>
+        <div class="zoomctl">
+          <button id="zoomOut" title="Zoom out">−</button>
+          <span id="zoomLbl">100%</span>
+          <button id="zoomIn" title="Zoom in">+</button>
+          <button id="zoomFit" title="Fit to screen">Fit</button>
+        </div>
+        <div id="overlay">
+          <div class="spinner"></div>
+          <div id="ovText">Removing background…</div>
+          <div class="bar"><i id="ovBar"></i></div>
+          <small id="ovSub" style="color:var(--muted);font-weight:500"></small>
+        </div>
+      </div>
+    </div>
+
+    <aside>
+      <div>
+        <h3>Export</h3>
+        <div class="stack">
+          <button class="primary" id="copyBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy to clipboard</button>
+          <button id="dlBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Download PNG</button>
+          <label class="check"><input type="checkbox" id="cropChk"> Crop to subject</label>
+        </div>
+      </div>
+
+      <div>
+        <h3>Touch up</h3>
+        <div class="grid2" id="toolSeg">
+          <button data-t="pan" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>Move</button>
+          <button data-t="erase"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L11 21"/><path d="M22 21H7M5 11l9 9"/></svg>Erase</button>
+          <button data-t="restore" style="grid-column: span 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg>Restore (paint back)</button>
+        </div>
+      </div>
+
+      <div class="stack" style="gap:14px">
+        <label class="slider"><span>Brush size <em id="sizeVal">40 px</em></span><input type="range" id="sizeRng" min="2" max="300" value="40"></label>
+        <label class="slider"><span>Softness <em id="softVal">30%</em></span><input type="range" id="softRng" min="0" max="100" value="30"></label>
+        <label class="check"><input type="checkbox" id="ghostChk" checked> Show original faintly while editing</label>
+        <small style="color:var(--muted);line-height:1.5">Hold <kbd>Space</kbd> to pan while brushing · scroll to zoom · <kbd>[</kbd> <kbd>]</kbd> brush size · <kbd>E</kbd> erase · <kbd>R</kbd> restore · <kbd>M</kbd> move</small>
+      </div>
+
+      <div>
+        <h3>Background</h3>
+        <div class="swatches" id="swatches">
+          <button class="sw trans on" data-c="" title="Transparent"></button>
+          <button class="sw" data-c="#ffffff" style="background:#fff" title="White"></button>
+          <button class="sw" data-c="#000000" style="background:#000" title="Black"></button>
+          <button class="sw" data-c="#ef4444" style="background:#ef4444"></button>
+          <button class="sw" data-c="#f59e0b" style="background:#f59e0b"></button>
+          <button class="sw" data-c="#22c55e" style="background:#22c55e"></button>
+          <button class="sw" data-c="#3b82f6" style="background:#3b82f6"></button>
+          <button class="sw" data-c="#8b5cf6" style="background:#8b5cf6"></button>
+          <button class="sw" data-c="#ec4899" style="background:#ec4899"></button>
+          <button class="sw" data-c="#e5e7eb" style="background:#e5e7eb"></button>
+          <button class="sw" data-c="#1e3a5f" style="background:#1e3a5f"></button>
+          <button class="sw custom" title="Custom colour"><input type="color" id="customColor" value="#00bcd4"></button>
+        </div>
+      </div>
+
+      <div>
+        <button id="rerunBtn" style="width:100%;justify-content:center">Reset to automatic cutout</button>
+      </div>
+    </aside>
+  </section>
+</main>
+
+<input type="file" id="fileIn" accept="image/*" hidden>
+<div id="toast"></div>
+<div id="pasteBig">Drop image to remove background</div>
+
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const MAX_SIDE = 5000;           // cap for very large photos (keeps memory sane)
+const HISTORY = 30;
+
+// ---------- State ----------
+let origCanvas = null;   // full-res original
+let maskCanvas = null;   // full-res alpha mask (only alpha matters)
+let compCanvas = null;   // full-res composite = original × mask
+let W = 0, H = 0;
+let viewMode = 'result';
+let tool = 'pan';
+let bgColor = '';
+let scale = 1, offX = 0, offY = 0;
+let undoStack = [], redoStack = [];
+let busy = false;
+
+// ---------- UI helpers ----------
+let toastT;
+function toast(msg, err = false) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.toggle('err', err); t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function newCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+// ---------- Input: file / drop / paste / URL ----------
+$('#uploadBtn').onclick = () => $('#fileIn').click();
+$('#fileIn').onchange = (e) => { const f = e.target.files[0]; if (f) loadBlob(f); e.target.value = ''; };
+$('#newBtn').onclick = () => $('#fileIn').click();
+
+$('#pasteBtn').onclick = async () => {
+  try {
+    const items = await navigator.clipboard.read();
+    for (const it of items) {
+      const type = it.types.find(t => t.startsWith('image/'));
+      if (type) return loadBlob(await it.getType(type));
+      if (it.types.includes('text/plain')) {
+        const txt = (await (await it.getType('text/plain')).text()).trim();
+        if (/^https?:\/\//i.test(txt) || txt.startsWith('data:image')) return loadURL(txt);
+      }
+    }
+    toast('No image found on the clipboard', true);
+  } catch (err) {
+    toast('Clipboard blocked by browser — press Ctrl+V instead', true);
+  }
+};
+
+document.addEventListener('paste', (e) => {
+  const items = [...(e.clipboardData?.items || [])];
+  const img = items.find(i => i.kind === 'file' && i.type.startsWith('image/'));
+  if (img) { e.preventDefault(); return loadBlob(img.getAsFile()); }
+  const txt = e.clipboardData?.getData('text')?.trim();
+  if (txt && (/^https?:\/\/\S+$/i.test(txt) || txt.startsWith('data:image'))) { e.preventDefault(); loadURL(txt); }
+});
+
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => { if ([...e.dataTransfer.types].includes('Files')) { dragDepth++; $('#pasteBig').classList.add('show'); } });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#pasteBig').classList.remove('show'); } });
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault(); dragDepth = 0; $('#pasteBig').classList.remove('show');
+  const f = [...e.dataTransfer.files].find(f => f.type.startsWith('image/'));
+  if (f) return loadBlob(f);
+  const url = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+  if (url) loadURL(url.trim());
+});
+
+async function loadURL(url) {
+  try {
+    const r = await fetch(url, { mode: 'cors' });
+    if (!r.ok) throw 0;
+    const b = await r.blob();
+    if (!b.type.startsWith('image/')) throw 0;
+    loadBlob(b);
+  } catch { toast("Couldn't load that URL (the site may block it). Copy the image itself instead.", true); }
+}
+
+async function blobToCanvas(blob) {
+  const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' });
+  let w = bmp.width, h = bmp.height;
+  const k = Math.min(1, MAX_SIDE / Math.max(w, h));
+  w = Math.round(w * k); h = Math.round(h * k);
+  const c = newCanvas(w, h);
+  c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  bmp.close?.();
+  return c;
+}
+
+async function loadBlob(blob) {
+  if (busy) return toast('Still working on the last image…', true);
+  try {
+    origCanvas = await blobToCanvas(blob);
+  } catch { return toast("That file isn't an image I can read", true); }
+  W = origCanvas.width; H = origCanvas.height;
+  maskCanvas = newCanvas(W, H);
+  compCanvas = newCanvas(W, H);
+  // until removal finishes, mask is fully opaque
+  const mctx = maskCanvas.getContext('2d'); mctx.fillStyle = '#fff'; mctx.fillRect(0, 0, W, H);
+  undoStack = []; redoStack = []; updateUndo();
+  $('#landing').style.display = 'none';
+  $('#editor').classList.add('show');
+  setView('original');
+  resize(); fit();
+  runRemoval();
+}
+
+// ---------- Background removal (RMBG-1.4 via ONNX Runtime, WebGPU → WASM fallback) ----------
+const ORT_VER = '1.22.0';
+const MODEL_REV = 'da1d078376e6691105a5530a374a010627fc60b5';
+const MODEL_BASE = `https://huggingface.co/briaai/RMBG-1.4/resolve/${MODEL_REV}/onnx/`;
+const MODEL_SIZE = 1024;
+let engine = null;          // { session, device }
+let enginePromise = null;
+let loadProgress = { cur: 0, total: 0 };
+
+function setPill(text, state = '') {
+  $('#aiText').textContent = text;
+  $('#aiPill').className = 'pill ' + state;
+}
+
+async function fetchModel(url) {
+  let cache = null;
+  try { cache = await caches.open('cutout-models-v1'); } catch {}
+  if (cache) {
+    const hit = await cache.match(url).catch(() => null);
+    if (hit) return new Uint8Array(await hit.arrayBuffer());
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Model download failed (' + res.status + ')');
+  const total = +res.headers.get('content-length') || 0;
+  const reader = res.body.getReader();
+  const chunks = []; let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length;
+    loadProgress = { cur: got, total };
+    if (total) setPill(`Downloading AI ${Math.round(100 * got / total)}%`);
+  }
+  const buf = new Uint8Array(got); let o = 0;
+  for (const c of chunks) { buf.set(c, o); o += c.length; }
+  if (cache) cache.put(url, new Response(buf, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {});
+  return buf;
+}
+
+async function hasWebGPU() {
+  try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch { return false; }
+}
+
+function getEngine() {
+  if (enginePromise) return enginePromise;
+  enginePromise = (async () => {
+    setPill('Loading AI…');
+    const ort = await import(`https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/ort.webgpu.min.mjs`);
+    ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/`;
+    ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 4) : 1;
+    if (await hasWebGPU()) {
+      try {
+        const bytes = await fetchModel(MODEL_BASE + 'model_fp16.onnx');
+        setPill('Starting AI…');
+        const session = await ort.InferenceSession.create(bytes, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' });
+        engine = { ort, session, device: 'GPU' };
+      } catch (e) { console.warn('WebGPU unavailable, falling back to CPU', e); }
+    }
+    if (!engine) {
+      const bytes = await fetchModel(MODEL_BASE + 'model_quantized.onnx');
+      setPill('Starting AI…');
+      const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+      engine = { ort, session, device: 'CPU' };
+    }
+    // warm-up run so the first real image is fast
+    const S = MODEL_SIZE;
+    const t = new ort.Tensor('float32', new Float32Array(3 * S * S), [1, 3, S, S]);
+    await engine.session.run({ [engine.session.inputNames[0]]: t });
+    setPill(`AI ready · ${engine.device}`, 'ready');
+    return engine;
+  })().catch((e) => {
+    enginePromise = null;
+    setPill('AI failed to load', 'err');
+    throw e;
+  });
+  return enginePromise;
+}
+
+function f16ToF32(u16) {
+  const out = new Float32Array(u16.length);
+  for (let i = 0; i < u16.length; i++) {
+    const h = u16[i], s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 0x1f, f = h & 0x3ff;
+    out[i] = e === 0 ? s * 2 ** -14 * (f / 1024) : e === 31 ? (f ? NaN : s * Infinity) : s * 2 ** (e - 15) * (1 + f / 1024);
+  }
+  return out;
+}
+
+// Returns a MODEL_SIZE×MODEL_SIZE canvas whose alpha channel is the predicted foreground mask.
+async function predictMask(src) {
+  const { ort, session } = await getEngine();
+  const S = MODEL_SIZE, N = S * S;
+  const c = newCanvas(S, S), x = c.getContext('2d', { willReadFrequently: true });
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(src, 0, 0, S, S);
+  const px = x.getImageData(0, 0, S, S).data;
+  const input = new Float32Array(3 * N);
+  for (let i = 0, j = 0; i < N; i++, j += 4) {
+    input[i] = px[j] / 255 - 0.5;
+    input[i + N] = px[j + 1] / 255 - 0.5;
+    input[i + 2 * N] = px[j + 2] / 255 - 0.5;
+  }
+  const out = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, S, S]) });
+  const t = out[session.outputNames[0]];
+  let a = t.location && t.location !== 'cpu' ? await t.getData() : t.data;
+  if (t.type === 'float16' && !(a instanceof Float32Array)) a = f16ToF32(a instanceof Uint16Array ? a : new Uint16Array(a.buffer));
+  let mn = Infinity, mx = -Infinity;
+  for (let i = 0; i < N; i++) { const v = a[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+  const k = 255 / ((mx - mn) || 1);
+  const img = x.createImageData(S, S), d = img.data;
+  for (let i = 0, j = 0; i < N; i++, j += 4) { d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = (a[i] - mn) * k; }
+  x.putImageData(img, 0, 0);
+  return c;
+}
+
+async function runRemoval() {
+  if (!origCanvas) return;
+  busy = true;
+  const ov = $('#overlay');
+  // only show the overlay if it takes a noticeable amount of time
+  const ovTimer = setTimeout(() => ov.classList.add('show'), 120);
+  const tick = setInterval(() => {
+    if (engine) { $('#ovText').textContent = 'Removing background…'; $('#ovSub').textContent = ''; $('#ovBar').style.width = '90%'; return; }
+    const { cur, total } = loadProgress;
+    $('#ovText').textContent = total && cur < total ? 'Downloading AI model (one time only)…' : 'Starting AI…';
+    $('#ovBar').style.width = (total ? 100 * cur / total : 5).toFixed(0) + '%';
+    $('#ovSub').textContent = total ? `${(cur / 1048576).toFixed(0)} / ${(total / 1048576).toFixed(0)} MB` : '';
+  }, 150);
+  try {
+    const t0 = performance.now();
+    const m = await predictMask(origCanvas);
+    const mctx = maskCanvas.getContext('2d');
+    mctx.save();
+    mctx.globalCompositeOperation = 'copy';
+    mctx.imageSmoothingQuality = 'high';
+    mctx.drawImage(m, 0, 0, W, H);
+    mctx.restore();
+    undoStack = []; redoStack = []; updateUndo();
+    rebuildComp();
+    setView('result');
+    toast(`Background removed in ${((performance.now() - t0) / 1000).toFixed(1)}s — Ctrl+C to copy`);
+  } catch (err) {
+    console.error(err);
+    toast('Background removal failed: ' + (err?.message || err), true);
+  } finally {
+    clearTimeout(ovTimer); clearInterval(tick);
+    busy = false; ov.classList.remove('show');
+  }
+}
+
+$('#rerunBtn').onclick = () => { if (!busy) runRemoval(); };
+
+// ---------- Compositing ----------
+function rebuildComp(x = 0, y = 0, w = W, h = H) {
+  x = Math.max(0, Math.floor(x)); y = Math.max(0, Math.floor(y));
+  w = Math.min(W - x, Math.ceil(w) + 1); h = Math.min(H - y, Math.ceil(h) + 1);
+  if (w <= 0 || h <= 0) return;
+  const c = compCanvas.getContext('2d');
+  c.save();
+  c.beginPath(); c.rect(x, y, w, h); c.clip();
+  c.globalCompositeOperation = 'copy';
+  c.drawImage(origCanvas, 0, 0);
+  c.globalCompositeOperation = 'destination-in';
+  c.drawImage(maskCanvas, 0, 0);
+  c.restore();
+}
+
+// ---------- View / rendering ----------
+const view = $('#view'), vctx = view.getContext('2d');
+const stage = $('#stage');
+let checker = null;
+function makeChecker() {
+  const s = 10 * devicePixelRatio, c = newCanvas(s * 2, s * 2), x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, s * 2, s * 2);
+  x.fillStyle = '#e4e4e7'; x.fillRect(0, 0, s, s); x.fillRect(s, s, s, s);
+  checker = vctx.createPattern(c, 'repeat');
+}
+function resize() {
+  const r = stage.getBoundingClientRect();
+  view.width = Math.max(1, Math.round(r.width * devicePixelRatio));
+  view.height = Math.max(1, Math.round(r.height * devicePixelRatio));
+  makeChecker(); draw();
+}
+new ResizeObserver(() => { if ($('#editor').classList.contains('show')) resize(); }).observe(stage);
+
+function fit() {
+  if (!W) return;
+  const r = stage.getBoundingClientRect(), pad = 24;
+  scale = Math.min((r.width - pad * 2) / W, (r.height - pad * 2) / H, 4);
+  offX = (r.width - W * scale) / 2; offY = (r.height - H * scale) / 2;
+  draw();
+}
+
+let rafPending = false;
+function draw() {
+  if (rafPending) return; rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; drawNow(); });
+}
+function drawNow() {
+  const d = devicePixelRatio;
+  vctx.setTransform(1, 0, 0, 1, 0, 0);
+  vctx.fillStyle = '#f4f4f5'; vctx.fillRect(0, 0, view.width, view.height);
+  if (!origCanvas) return;
+  vctx.setTransform(d * scale, 0, 0, d * scale, d * offX, d * offY);
+  vctx.imageSmoothingEnabled = scale < 2;
+  vctx.imageSmoothingQuality = 'high';
+  if (viewMode === 'original') {
+    vctx.drawImage(origCanvas, 0, 0);
+  } else {
+    // background
+    if (bgColor) { vctx.fillStyle = bgColor; vctx.fillRect(0, 0, W, H); }
+    else {
+      vctx.save(); vctx.setTransform(1, 0, 0, 1, 0, 0);
+      vctx.fillStyle = checker;
+      vctx.fillRect(d * offX, d * offY, d * W * scale, d * H * scale);
+      vctx.restore();
+    }
+    if (tool !== 'pan' && $('#ghostChk').checked) {
+      vctx.globalAlpha = 0.28; vctx.drawImage(origCanvas, 0, 0); vctx.globalAlpha = 1;
+    }
+    vctx.drawImage(compCanvas, 0, 0);
+  }
+  $('#zoomLbl').textContent = Math.round(scale * 100) + '%';
+}
+
+function setView(v) {
+  viewMode = v;
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  draw();
+}
+document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => setView(b.dataset.v));
+
+function zoomAt(factor, cx, cy) {
+  const ns = Math.min(40, Math.max(0.02, scale * factor));
+  offX = cx - (cx - offX) * (ns / scale);
+  offY = cy - (cy - offY) * (ns / scale);
+  scale = ns; draw(); updateRing();
+}
+$('#zoomIn').onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(1.25, r.width / 2, r.height / 2); };
+$('#zoomOut').onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(0.8, r.width / 2, r.height / 2); };
+$('#zoomFit').onclick = fit;
+view.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const r = stage.getBoundingClientRect();
+  zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+
+// ---------- Tools ----------
+function setTool(t) {
+  tool = t;
+  document.querySelectorAll('#toolSeg button').forEach(b => b.classList.toggle('active', b.dataset.t === t));
+  if (t !== 'pan' && viewMode !== 'result') setView('result');
+  updateCursor(); draw();
+}
+document.querySelectorAll('#toolSeg button').forEach(b => b.onclick = () => setTool(b.dataset.t));
+$('#ghostChk').onchange = draw;
+
+const sizeRng = $('#sizeRng'), softRng = $('#softRng');
+function syncLabels() { $('#sizeVal').textContent = sizeRng.value + ' px'; $('#softVal').textContent = softRng.value + '%'; updateRing(); }
+sizeRng.oninput = syncLabels; softRng.oninput = syncLabels;
+
+let spaceDown = false;
+function painting() { return (tool === 'erase' || tool === 'restore') && !spaceDown && viewMode === 'result'; }
+function updateCursor() {
+  view.style.cursor = painting() ? 'none' : (dragging ? 'grabbing' : 'grab');
+  updateRing();
+}
+
+const ring = $('#brushRing');
+let mouseX = -1, mouseY = -1, inside = false;
+function updateRing() {
+  if (!painting() || !inside) { ring.style.display = 'none'; return; }
+  // brush size is in screen px → stays consistent while zooming
+  const d = +sizeRng.value;
+  ring.style.display = 'block';
+  ring.style.width = ring.style.height = d + 'px';
+  ring.style.left = mouseX + 'px'; ring.style.top = mouseY + 'px';
+}
+
+// Brush stamp cache
+let stampKey = '', stamp = null;
+function getStamp(r) {
+  const soft = +softRng.value / 100;
+  const key = r.toFixed(1) + ':' + soft;
+  if (key === stampKey) return stamp;
+  const s = Math.max(2, Math.ceil(r * 2) + 2);
+  const c = newCanvas(s, s), x = c.getContext('2d');
+  const g = x.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, r);
+  const hard = Math.max(0, Math.min(0.999, 1 - soft));
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(hard, 'rgba(255,255,255,1)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.beginPath(); x.arc(s / 2, s / 2, r, 0, Math.PI * 2); x.fill();
+  stampKey = key; stamp = c; return c;
+}
+
+function toImg(px, py) { return [(px - offX) / scale, (py - offY) / scale]; }
+
+let dragging = false, stroking = false, last = null, panStart = null;
+let strokeBox = null;
+
+function stampAt(ix, iy, r) {
+  const m = maskCanvas.getContext('2d');
+  m.globalCompositeOperation = tool === 'erase' ? 'destination-out' : 'source-over';
+  const s = getStamp(r);
+  m.drawImage(s, ix - s.width / 2, iy - s.height / 2);
+}
+
+function strokeTo(ix, iy) {
+  const r = (+sizeRng.value / 2) / scale;
+  const spacing = Math.max(0.5, r * 0.18);
+  let minx = ix, miny = iy, maxx = ix, maxy = iy;
+  if (last) {
+    const dx = ix - last[0], dy = iy - last[1], dist = Math.hypot(dx, dy);
+    const n = Math.max(1, Math.floor(dist / spacing));
+    for (let i = 1; i <= n; i++) stampAt(last[0] + dx * i / n, last[1] + dy * i / n, r);
+    minx = Math.min(minx, last[0]); miny = Math.min(miny, last[1]);
+    maxx = Math.max(maxx, last[0]); maxy = Math.max(maxy, last[1]);
+  } else stampAt(ix, iy, r);
+  last = [ix, iy];
+  maskCanvas.getContext('2d').globalCompositeOperation = 'source-over';
+  rebuildComp(minx - r - 2, miny - r - 2, maxx - minx + 2 * r + 4, maxy - miny + 2 * r + 4);
+  draw();
+}
+
+function pushUndo() {
+  undoStack.push(maskCanvas.getContext('2d').getImageData(0, 0, W, H));
+  if (undoStack.length > HISTORY) undoStack.shift();
+  redoStack = []; updateUndo();
+}
+function restoreMask(data) { maskCanvas.getContext('2d').putImageData(data, 0, 0); rebuildComp(); draw(); }
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push(maskCanvas.getContext('2d').getImageData(0, 0, W, H));
+  restoreMask(undoStack.pop()); updateUndo();
+}
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push(maskCanvas.getContext('2d').getImageData(0, 0, W, H));
+  restoreMask(redoStack.pop()); updateUndo();
+}
+function updateUndo() { $('#undoBtn').disabled = !undoStack.length; $('#redoBtn').disabled = !redoStack.length; }
+$('#undoBtn').onclick = undo; $('#redoBtn').onclick = redo;
+
+view.addEventListener('pointerdown', (e) => {
+  if (!origCanvas || busy) return;
+  view.setPointerCapture(e.pointerId);
+  const r = stage.getBoundingClientRect();
+  const px = e.clientX - r.left, py = e.clientY - r.top;
+  if (painting() && e.button === 0) {
+    stroking = true; last = null; pushUndo();
+    strokeTo(...toImg(px, py));
+  } else {
+    dragging = true; panStart = [px, py, offX, offY]; updateCursor();
+  }
+});
+view.addEventListener('pointermove', (e) => {
+  const r = stage.getBoundingClientRect();
+  mouseX = e.clientX - r.left; mouseY = e.clientY - r.top; inside = true;
+  updateRing();
+  if (stroking) {
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    for (const ev of evs) strokeTo(...toImg(ev.clientX - r.left, ev.clientY - r.top));
+  } else if (dragging) {
+    offX = panStart[2] + (mouseX - panStart[0]); offY = panStart[3] + (mouseY - panStart[1]); draw();
+  }
+});
+const endPtr = () => { stroking = false; dragging = false; last = null; updateCursor(); };
+view.addEventListener('pointerup', endPtr);
+view.addEventListener('pointercancel', endPtr);
+view.addEventListener('pointerleave', () => { inside = false; updateRing(); });
+
+// ---------- Background colour ----------
+document.querySelectorAll('#swatches .sw').forEach(sw => {
+  if (sw.classList.contains('custom')) return;
+  sw.onclick = () => selectBg(sw, sw.dataset.c);
+});
+$('#customColor').oninput = (e) => { const sw = e.target.parentElement; sw.style.background = e.target.value; selectBg(sw, e.target.value); };
+function selectBg(sw, c) {
+  bgColor = c;
+  document.querySelectorAll('#swatches .sw').forEach(s => s.classList.toggle('on', s === sw));
+  if (viewMode !== 'result') setView('result'); else draw();
+}
+
+// ---------- Export ----------
+function subjectBox() {
+  const d = maskCanvas.getContext('2d').getImageData(0, 0, W, H).data;
+  let x0 = W, y0 = H, x1 = -1, y1 = -1;
+  for (let y = 0; y < H; y++) {
+    const row = y * W * 4;
+    for (let x = 0; x < W; x++) if (d[row + x * 4 + 3] > 8) {
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+  }
+  if (x1 < 0) return [0, 0, W, H];
+  return [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
+}
+function exportCanvas() {
+  const [x, y, w, h] = $('#cropChk').checked ? subjectBox() : [0, 0, W, H];
+  const c = newCanvas(w, h), ctx = c.getContext('2d');
+  if (bgColor) { ctx.fillStyle = bgColor; ctx.fillRect(0, 0, w, h); }
+  ctx.drawImage(compCanvas, x, y, w, h, 0, 0, w, h);
+  return c;
+}
+function exportBlob() { return new Promise(r => exportCanvas().toBlob(r, 'image/png')); }
+
+async function copyResult() {
+  if (!origCanvas) return;
+  if (busy) return toast('Wait for background removal to finish', true);
+  try {
+    // pass a promise so Safari keeps the user-gesture alive
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': exportBlob() })]);
+    toast('Copied to clipboard ✓');
+  } catch (err) {
+    console.error(err);
+    toast('Copy failed: ' + (err?.message || 'clipboard not available'), true);
+  }
+}
+$('#copyBtn').onclick = copyResult;
+$('#dlBtn').onclick = async () => {
+  if (!origCanvas) return;
+  const b = await exportBlob();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(b); a.download = 'cutout.png'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+
+// ---------- Keyboard ----------
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input[type=text], input[type=url], textarea, select')) return;
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 'c') {
+    if (origCanvas && !String(getSelection())) { e.preventDefault(); copyResult(); }
+    return;
+  }
+  if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); $('#dlBtn').click(); return; }
+  if (mod) return;
+  if (!origCanvas) return;
+  if (e.code === 'Space') { if (!spaceDown) { spaceDown = true; updateCursor(); } e.preventDefault(); return; }
+  const k = e.key.toLowerCase();
+  if (k === 'e') setTool('erase');
+  else if (k === 'r') setTool('restore');
+  else if (k === 'm' || k === 'v') setTool('pan');
+  else if (k === '[') { sizeRng.value = Math.max(2, +sizeRng.value - (+sizeRng.value > 40 ? 10 : 4)); syncLabels(); }
+  else if (k === ']') { sizeRng.value = Math.min(300, +sizeRng.value + (+sizeRng.value >= 40 ? 10 : 4)); syncLabels(); }
+  else if (k === '0' || k === 'f') fit();
+  else if (k === 'o') setView(viewMode === 'original' ? 'result' : 'original');
+});
+document.addEventListener('keyup', (e) => { if (e.code === 'Space') { spaceDown = false; updateCursor(); } });
+
+// Load the AI model in the background right away so the first image is fast
+getEngine().catch((e) => console.error(e));
+syncLabels();
+</script>
+</body>
+</html>
