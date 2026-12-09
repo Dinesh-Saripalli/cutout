@@ -217,15 +217,17 @@
         <div class="grid2" id="toolSeg">
           <button data-t="pan" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>Move</button>
           <button data-t="erase"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L11 21"/><path d="M22 21H7M5 11l9 9"/></svg>Erase</button>
-          <button data-t="restore" style="grid-column: span 2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg>Restore (paint back)</button>
+          <button data-t="magic" title="Click a leftover area to remove all connected similar colour"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/></svg>Magic erase</button>
+          <button data-t="restore"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg>Restore</button>
         </div>
       </div>
 
       <div class="stack" style="gap:14px">
         <label class="slider"><span>Brush size <em id="sizeVal">40 px</em></span><input type="range" id="sizeRng" min="2" max="300" value="40"></label>
         <label class="slider"><span>Softness <em id="softVal">30%</em></span><input type="range" id="softRng" min="0" max="100" value="30"></label>
+        <label class="slider"><span>Magic erase tolerance <em id="tolVal">30</em></span><input type="range" id="tolRng" min="1" max="100" value="30"></label>
         <label class="check"><input type="checkbox" id="ghostChk" checked> Show original faintly while editing</label>
-        <small style="color:var(--muted);line-height:1.5">Hold <kbd>Space</kbd> to pan while brushing · scroll to zoom · <kbd>[</kbd> <kbd>]</kbd> brush size · <kbd>E</kbd> erase · <kbd>R</kbd> restore · <kbd>M</kbd> move</small>
+        <small style="color:var(--muted);line-height:1.5">Hold <kbd>Space</kbd> to pan while brushing · scroll to zoom · <kbd>[</kbd> <kbd>]</kbd> brush size · <kbd>E</kbd> erase · <kbd>R</kbd> restore · <kbd>W</kbd> magic erase · <kbd>M</kbd> move</small>
       </div>
 
       <div>
@@ -247,6 +249,11 @@
       </div>
 
       <div>
+        <h3>AI quality</h3>
+        <select id="modelSel" style="width:100%;padding:8px;border-radius:10px;border:1px solid var(--line);font:inherit;margin-bottom:8px">
+          <option value="best">Best (~1 s, 220 MB one-time download)</option>
+          <option value="fast">Fast (~0.2 s, 90 MB one-time download)</option>
+        </select>
         <button id="rerunBtn" style="width:100%;justify-content:center">Reset to automatic cutout</button>
       </div>
     </aside>
@@ -350,6 +357,7 @@ async function loadBlob(blob) {
   if (busy) return toast('Still working on the last image…', true);
   try {
     origCanvas = await blobToCanvas(blob);
+    origData = null;
   } catch { return toast("That file isn't an image I can read", true); }
   W = origCanvas.width; H = origCanvas.height;
   maskCanvas = newCanvas(W, H);
@@ -364,14 +372,29 @@ async function loadBlob(blob) {
   runRemoval();
 }
 
-// ---------- Background removal (RMBG-1.4 via ONNX Runtime, WebGPU → WASM fallback) ----------
-const ORT_VER = '1.22.0';
-const MODEL_REV = 'da1d078376e6691105a5530a374a010627fc60b5';
-const MODEL_BASE = `https://huggingface.co/briaai/RMBG-1.4/resolve/${MODEL_REV}/onnx/`;
+// ---------- Background removal (ONNX Runtime Web, WebGPU → WASM fallback) ----------
+// best: BEN2 (MIT) — strongest cutouts, needs a GPU (~220 MB, ~1 s per image)
+// fast: RMBG-1.4 (BRIA, non-commercial) — ~0.2 s on GPU, also runs on CPU (~5 s)
+const ORT_VER = '1.31.1';
+const HF = 'https://huggingface.co/';
+const IMAGENET = { mean: [0.485, 0.456, 0.406], std: [0.229, 0.224, 0.225] };
+const MODELS = {
+  best: {
+    label: 'Best', gpu: `${HF}onnx-community/BEN2-ONNX/resolve/c552aa82688edce09f0ac9d2e31ad53d9d629010/onnx/model_fp16.onnx`,
+    cpu: null, ...IMAGENET, norm: 'auto',
+  },
+  fast: {
+    label: 'Fast', gpu: `${HF}briaai/RMBG-1.4/resolve/da1d078376e6691105a5530a374a010627fc60b5/onnx/model_fp16.onnx`,
+    cpu: `${HF}briaai/RMBG-1.4/resolve/da1d078376e6691105a5530a374a010627fc60b5/onnx/model_quantized.onnx`,
+    mean: [0.5, 0.5, 0.5], std: [1, 1, 1], norm: 'minmax',
+  },
+};
 const MODEL_SIZE = 1024;
-let engine = null;          // { session, device }
-let enginePromise = null;
+const engines = {};         // key → { ort, session, device }
+const enginePromises = {};  // key → Promise
 let loadProgress = { cur: 0, total: 0 };
+let ortPromise = null;
+let gpuPromise = null;
 
 function setPill(text, state = '') {
   $('#aiText').textContent = text;
@@ -385,6 +408,7 @@ async function fetchModel(url) {
     const hit = await cache.match(url).catch(() => null);
     if (hit) return new Uint8Array(await hit.arrayBuffer());
   }
+  loadProgress = { cur: 0, total: 0 };
   const res = await fetch(url);
   if (!res.ok) throw new Error('Model download failed (' + res.status + ')');
   const total = +res.headers.get('content-length') || 0;
@@ -403,43 +427,69 @@ async function fetchModel(url) {
   return buf;
 }
 
-async function hasWebGPU() {
-  try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch { return false; }
+function hasWebGPU() {
+  gpuPromise ||= (async () => {
+    try { return !!(navigator.gpu && await navigator.gpu.requestAdapter()); } catch { return false; }
+  })();
+  return gpuPromise;
 }
+const isMobile = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 
-function getEngine() {
-  if (enginePromise) return enginePromise;
-  enginePromise = (async () => {
-    setPill('Loading AI…');
-    const ort = await import(`https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/ort.webgpu.min.mjs`);
+function loadOrt() {
+  ortPromise ||= import(`https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/ort.webgpu.min.mjs`).then((ort) => {
     ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_VER}/dist/`;
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(8, navigator.hardwareConcurrency || 4) : 1;
+    ort.env.logLevel = 'error';
+    return ort;
+  });
+  return ortPromise;
+}
+
+let modelKey = 'fast';
+async function pickDefaultModel() {
+  const saved = localStorage.getItem('cutout-model');
+  const gpu = await hasWebGPU();
+  const sel = $('#modelSel');
+  sel.querySelector('[value=best]').disabled = !gpu;
+  if (!gpu) sel.querySelector('[value=best]').textContent = 'Best (needs a GPU — not available here)';
+  modelKey = saved && MODELS[saved] && (saved !== 'best' || gpu) ? saved : (gpu && !isMobile ? 'best' : 'fast');
+  sel.value = modelKey;
+}
+
+function getEngine(key = modelKey) {
+  if (enginePromises[key]) return enginePromises[key];
+  const m = MODELS[key];
+  enginePromises[key] = (async () => {
+    setPill('Loading AI…');
+    const ort = await loadOrt();
+    let engine = null;
     if (await hasWebGPU()) {
       try {
-        const bytes = await fetchModel(MODEL_BASE + 'model_fp16.onnx');
+        const bytes = await fetchModel(m.gpu);
         setPill('Starting AI…');
         const session = await ort.InferenceSession.create(bytes, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' });
         engine = { ort, session, device: 'GPU' };
-      } catch (e) { console.warn('WebGPU unavailable, falling back to CPU', e); }
+      } catch (e) { console.warn('WebGPU failed for', key, e); }
     }
     if (!engine) {
-      const bytes = await fetchModel(MODEL_BASE + 'model_quantized.onnx');
+      if (!m.cpu) throw new Error('This model needs a GPU');
+      const bytes = await fetchModel(m.cpu);
       setPill('Starting AI…');
       const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
       engine = { ort, session, device: 'CPU' };
     }
     // warm-up run so the first real image is fast
     const S = MODEL_SIZE;
-    const t = new ort.Tensor('float32', new Float32Array(3 * S * S), [1, 3, S, S]);
-    await engine.session.run({ [engine.session.inputNames[0]]: t });
-    setPill(`AI ready · ${engine.device}`, 'ready');
+    await engine.session.run({ [engine.session.inputNames[0]]: new ort.Tensor('float32', new Float32Array(3 * S * S), [1, 3, S, S]) });
+    engines[key] = engine;
+    if (key === modelKey) setPill(`AI ready · ${m.label} · ${engine.device}`, 'ready');
     return engine;
   })().catch((e) => {
-    enginePromise = null;
+    delete enginePromises[key];
     setPill('AI failed to load', 'err');
     throw e;
   });
-  return enginePromise;
+  return enginePromises[key];
 }
 
 function f16ToF32(u16) {
@@ -452,18 +502,20 @@ function f16ToF32(u16) {
 }
 
 // Returns a MODEL_SIZE×MODEL_SIZE canvas whose alpha channel is the predicted foreground mask.
-async function predictMask(src) {
-  const { ort, session } = await getEngine();
+async function predictMask(src, key = modelKey) {
+  const { ort, session } = await getEngine(key);
+  const m = MODELS[key];
   const S = MODEL_SIZE, N = S * S;
   const c = newCanvas(S, S), x = c.getContext('2d', { willReadFrequently: true });
   x.imageSmoothingQuality = 'high';
   x.drawImage(src, 0, 0, S, S);
   const px = x.getImageData(0, 0, S, S).data;
   const input = new Float32Array(3 * N);
+  const [m0, m1, m2] = m.mean, [s0, s1, s2] = m.std;
   for (let i = 0, j = 0; i < N; i++, j += 4) {
-    input[i] = px[j] / 255 - 0.5;
-    input[i + N] = px[j + 1] / 255 - 0.5;
-    input[i + 2 * N] = px[j + 2] / 255 - 0.5;
+    input[i] = (px[j] / 255 - m0) / s0;
+    input[i + N] = (px[j + 1] / 255 - m1) / s1;
+    input[i + 2 * N] = (px[j + 2] / 255 - m2) / s2;
   }
   const out = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, S, S]) });
   const t = out[session.outputNames[0]];
@@ -471,9 +523,13 @@ async function predictMask(src) {
   if (t.type === 'float16' && !(a instanceof Float32Array)) a = f16ToF32(a instanceof Uint16Array ? a : new Uint16Array(a.buffer));
   let mn = Infinity, mx = -Infinity;
   for (let i = 0; i < N; i++) { const v = a[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
-  const k = 255 / ((mx - mn) || 1);
   const img = x.createImageData(S, S), d = img.data;
-  for (let i = 0, j = 0; i < N; i++, j += 4) { d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = (a[i] - mn) * k; }
+  const sigmoid = m.norm === 'auto' && (mn < -0.01 || mx > 1.01);
+  const k = 255 / ((mx - mn) || 1);
+  for (let i = 0, j = 0; i < N; i++, j += 4) {
+    d[j] = d[j + 1] = d[j + 2] = 255;
+    d[j + 3] = m.norm === 'minmax' ? (a[i] - mn) * k : sigmoid ? 255 / (1 + Math.exp(-a[i])) : a[i] * 255;
+  }
   x.putImageData(img, 0, 0);
   return c;
 }
@@ -485,7 +541,7 @@ async function runRemoval() {
   // only show the overlay if it takes a noticeable amount of time
   const ovTimer = setTimeout(() => ov.classList.add('show'), 120);
   const tick = setInterval(() => {
-    if (engine) { $('#ovText').textContent = 'Removing background…'; $('#ovSub').textContent = ''; $('#ovBar').style.width = '90%'; return; }
+    if (engines[modelKey]) { $('#ovText').textContent = 'Removing background…'; $('#ovSub').textContent = ''; $('#ovBar').style.width = '90%'; return; }
     const { cur, total } = loadProgress;
     $('#ovText').textContent = total && cur < total ? 'Downloading AI model (one time only)…' : 'Starting AI…';
     $('#ovBar').style.width = (total ? 100 * cur / total : 5).toFixed(0) + '%';
@@ -514,6 +570,12 @@ async function runRemoval() {
 }
 
 $('#rerunBtn').onclick = () => { if (!busy) runRemoval(); };
+$('#modelSel').onchange = (e) => {
+  modelKey = e.target.value;
+  localStorage.setItem('cutout-model', modelKey);
+  if (engines[modelKey]) setPill(`AI ready · ${MODELS[modelKey].label} · ${engines[modelKey].device}`, 'ready');
+  if (origCanvas && !busy) runRemoval(); else getEngine().catch((err) => console.error(err));
+};
 
 // ---------- Compositing ----------
 function rebuildComp(x = 0, y = 0, w = W, h = H) {
@@ -627,7 +689,7 @@ sizeRng.oninput = syncLabels; softRng.oninput = syncLabels;
 let spaceDown = false;
 function painting() { return (tool === 'erase' || tool === 'restore') && !spaceDown && viewMode === 'result'; }
 function updateCursor() {
-  view.style.cursor = painting() ? 'none' : (dragging ? 'grabbing' : 'grab');
+  view.style.cursor = painting() ? 'none' : (tool === 'magic' && !spaceDown && !dragging) ? 'crosshair' : (dragging ? 'grabbing' : 'grab');
   updateRing();
 }
 
@@ -658,6 +720,52 @@ function getStamp(r) {
   x.fillStyle = g; x.beginPath(); x.arc(s / 2, s / 2, r, 0, Math.PI * 2); x.fill();
   stampKey = key; stamp = c; return c;
 }
+
+// ---------- Magic erase: flood-fill similar connected colour in the original, clear it from the mask ----------
+let origData = null;  // cached RGBA of the original (reset when a new image loads)
+function magicErase(ix, iy) {
+  ix = Math.floor(ix); iy = Math.floor(iy);
+  if (ix < 0 || iy < 0 || ix >= W || iy >= H) return;
+  origData ||= origCanvas.getContext('2d').getImageData(0, 0, W, H).data;
+  const mctx = maskCanvas.getContext('2d');
+  const mImg = mctx.getImageData(0, 0, W, H), md = mImg.data;
+  const seed = (iy * W + ix) * 4;
+  if (md[seed + 3] < 8) return toast('That spot is already transparent');
+  const sr = origData[seed], sg = origData[seed + 1], sb = origData[seed + 2];
+  const t = +$('#tolRng').value * 2.2, t2 = t * t;
+  const hit = new Uint8Array(W * H), stack = new Int32Array(W * H);
+  let sp = 0, count = 0;
+  stack[sp++] = iy * W + ix; hit[iy * W + ix] = 1;
+  while (sp) {
+    const i = stack[--sp], j = i * 4;
+    count++;
+    const x = i % W, y = (i / W) | 0;
+    const nb = [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, y > 0 ? i - W : -1, y < H - 1 ? i + W : -1];
+    for (const n of nb) {
+      if (n < 0 || hit[n]) continue;
+      const k = n * 4;
+      if (md[k + 3] < 8) { hit[n] = 2; continue; }   // already transparent: stop, but count as edge
+      const dr = origData[k] - sr, dg = origData[k + 1] - sg, db = origData[k + 2] - sb;
+      if (dr * dr + dg * dg + db * db <= t2) { hit[n] = 1; stack[sp++] = n; }
+    }
+  }
+  pushUndo();
+  let x0 = W, y0 = H, x1 = 0, y1 = 0;
+  for (let i = 0; i < W * H; i++) if (hit[i] === 1) {
+    md[i * 4 + 3] = 0;
+    const x = i % W, y = (i / W) | 0;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  // soften the new edge by one pixel so it doesn't look jagged
+  for (let y = Math.max(1, y0 - 1); y <= Math.min(H - 2, y1 + 1); y++) for (let x = Math.max(1, x0 - 1); x <= Math.min(W - 2, x1 + 1); x++) {
+    const i = y * W + x; if (hit[i] === 1) continue;
+    if (hit[i - 1] === 1 || hit[i + 1] === 1 || hit[i - W] === 1 || hit[i + W] === 1) md[i * 4 + 3] = md[i * 4 + 3] >> 1;
+  }
+  mctx.putImageData(mImg, 0, 0);
+  rebuildComp(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4);
+  draw();
+}
+$('#tolRng').oninput = () => { $('#tolVal').textContent = $('#tolRng').value; };
 
 function toImg(px, py) { return [(px - offX) / scale, (py - offY) / scale]; }
 
@@ -712,6 +820,10 @@ view.addEventListener('pointerdown', (e) => {
   view.setPointerCapture(e.pointerId);
   const r = stage.getBoundingClientRect();
   const px = e.clientX - r.left, py = e.clientY - r.top;
+  if (tool === 'magic' && !spaceDown && e.button === 0 && viewMode === 'result') {
+    magicErase(...toImg(px, py));
+    return;
+  }
   if (painting() && e.button === 0) {
     stroking = true; last = null; pushUndo();
     strokeTo(...toImg(px, py));
@@ -807,6 +919,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'e') setTool('erase');
   else if (k === 'r') setTool('restore');
+  else if (k === 'w') setTool('magic');
   else if (k === 'm' || k === 'v') setTool('pan');
   else if (k === '[') { sizeRng.value = Math.max(2, +sizeRng.value - (+sizeRng.value > 40 ? 10 : 4)); syncLabels(); }
   else if (k === ']') { sizeRng.value = Math.min(300, +sizeRng.value + (+sizeRng.value >= 40 ? 10 : 4)); syncLabels(); }
@@ -816,7 +929,25 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keyup', (e) => { if (e.code === 'Space') { spaceDown = false; updateCursor(); } });
 
 // Load the AI model in the background right away so the first image is fast
-getEngine().catch((e) => console.error(e));
+// Enable multi-threaded CPU inference: a tiny service worker adds the isolation headers,
+// then the page reloads once. Skipped on file:// and when already isolated.
+async function ensureIsolation() {
+  if (self.crossOriginIsolated || !('serviceWorker' in navigator) || !isSecureContext || location.protocol === 'file:') return false;
+  try {
+    await navigator.serviceWorker.register('coi-sw.js');
+    await navigator.serviceWorker.ready;
+    if (!sessionStorage.getItem('coi-reloaded')) {
+      sessionStorage.setItem('coi-reloaded', '1');
+      location.reload();
+      return true;
+    }
+  } catch (e) { console.warn('Isolation service worker failed', e); }
+  return false;
+}
+ensureIsolation().then((reloading) => {
+  if (reloading) return;
+  return pickDefaultModel().then(() => getEngine());
+}).catch((e) => console.error(e));
 syncLabels();
 </script>
 </body>
