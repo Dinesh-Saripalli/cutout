@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cutout has moved</title>
+<link rel="canonical" href="https://cutout.dineshsaripalli.com/">
+<meta http-equiv="refresh" content="3; url=https://cutout.dineshsaripalli.com/">
+<script>
+// Remove what the old site stored here (service worker and AI model files), then go to the new address.
+(async () => {
+  const go = () => location.replace('https://cutout.dineshsaripalli.com/' + location.search + location.hash);
+  setTimeout(go, 1000);
+  try {
+    if (self.caches) await caches.delete('cutout-models-v1');
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration('/cutout/');
+    if (reg) await reg.unregister();
+  } catch (e) {}
+  go();
+})();
+</script>
+</head>
+<body style="font-family:system-ui,sans-serif;text-align:center;padding:20vh 20px">
+<p>Cutout has moved to <a href="https://cutout.dineshsaripalli.com/">cutout.dineshsaripalli.com</a>.</p>
+</body>
+</html>
