@@ -12,7 +12,7 @@ Remove image backgrounds in the browser. Paste with Ctrl+V, copy the result with
 
 ## Deploy
 
-Hosted on Cloudflare Workers as a static site (`cloudflare.config.ts`). From the repo root:
+Hosted on Cloudflare Workers as a static site (`cloudflare.config.ts`). Every push to `main` deploys automatically through Workers Builds. To deploy by hand from the repo root:
 
 ```
 cf deploy public
